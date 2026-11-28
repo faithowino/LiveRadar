@@ -1,3 +1,5 @@
+import type { ImageSourcePropType } from 'react-native';
+
 export type Event = {
   id: string;
   name: string;
@@ -10,4 +12,9 @@ export type Event = {
   price: 'Free' | 'Paid';
   age: 'All ages' | '18+' | '21+';
   perk: string;
+  imageSource: ImageSourcePropType;
+  coordinates: {
+    latitude: number;
+    longitude: number;
+  };
 };

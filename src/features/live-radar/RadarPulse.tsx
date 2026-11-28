@@ -11,12 +11,7 @@ export function RadarPulse({ radiusMiles }: Props) {
   const pulse = useRef(new Animated.Value(0.82)).current;
 
   useEffect(() => {
-    const animation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 1400, useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0.82, duration: 1400, useNativeDriver: true }),
-      ]),
-    );
+    const animation = Animated.timing(pulse, { toValue: 1, duration: 1400, useNativeDriver: true });
 
     animation.start();
     return () => animation.stop();

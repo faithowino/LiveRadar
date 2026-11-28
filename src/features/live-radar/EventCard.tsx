@@ -1,4 +1,4 @@
-import { Text, TouchableOpacity, View } from 'react-native';
+import { Image, Text, TouchableOpacity, View } from 'react-native';
 
 import type { Event } from '../../types/event';
 import { styles } from '../../styles/app.styles';
@@ -12,7 +12,7 @@ type Props = {
 export function EventCard({ event, onPress, showDate = false }: Props) {
   return (
     <TouchableOpacity style={styles.eventCard} onPress={() => onPress(event)}>
-      <View style={styles.cardThumbnail} />
+      <Image source={event.imageSource} style={styles.cardThumbnail} />
       <View style={styles.cardContent}>
         <Text style={styles.cardCategory}>{event.category}</Text>
         <Text style={styles.cardTitle}>{event.name}</Text>

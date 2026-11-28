@@ -1,13 +1,16 @@
 import { useEffect, useRef } from 'react';
-import MapView, { type Region } from 'react-native-maps';
+import MapView, { Marker, type Region } from 'react-native-maps';
 import { Text, TouchableOpacity, View } from 'react-native';
 
+import type { Event } from '../../types/event';
 import type { UserLocation } from './location';
 import { styles } from '../../styles/app.styles';
 
 type Props = {
   location: UserLocation;
   onMyLocation: () => Promise<UserLocation | null>;
+  events: Event[];
+  onRegionChange: (region: Region) => void;
 };
 
 const REGION_DELTAS = {
@@ -15,7 +18,7 @@ const REGION_DELTAS = {
   longitudeDelta: 0.12,
 };
 
-export function RadarMap({ location, onMyLocation }: Props) {
+export function RadarMap({ location, onMyLocation, events, onRegionChange }: Props) {
   const mapRef = useRef<MapView>(null);
 
   const region: Region = {
@@ -50,11 +53,18 @@ export function RadarMap({ location, onMyLocation }: Props) {
         showsCompass
         showsUserLocation
         showsMyLocationButton={false}
-        scrollEnabled={false}
-        zoomEnabled={false}
-        rotateEnabled={false}
-        pitchEnabled={false}
-      />
+        onRegionChangeComplete={onRegionChange}
+      >
+        {events.map((event) => (
+          <Marker
+            key={event.id}
+            coordinate={event.coordinates}
+            title={event.name}
+            description={event.location}
+            pinColor="#E94F8A"
+          />
+        ))}
+      </MapView>
       <TouchableOpacity style={styles.myLocationButton} onPress={recenter}>
         <Text style={styles.myLocationButtonText}>My Location</Text>
       </TouchableOpacity>

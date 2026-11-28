@@ -14,6 +14,8 @@ export const SAMPLE_EVENTS: Event[] = [
     price: 'Free',
     age: '21+',
     perk: 'Free entry before 9:00 PM',
+    imageSource: require('../../assets/images/Deepdiveposter.png'),
+    coordinates: { latitude: 42.4414, longitude: -76.5021 },
   },
   {
     id: '2',
@@ -28,6 +30,8 @@ export const SAMPLE_EVENTS: Event[] = [
     price: 'Free',
     age: 'All ages',
     perk: 'Complimentary beverages for students',
+    imageSource: require('../../assets/images/Gallery.png'),
+    coordinates: { latitude: 42.4398, longitude: -76.4988 },
   },
   {
     id: '3',
@@ -41,5 +45,7 @@ export const SAMPLE_EVENTS: Event[] = [
     price: 'Paid',
     age: '18+',
     perk: 'Team prizes for the winning group',
+    imageSource: require('../../assets/images/TriviaBar.png'),
+    coordinates: { latitude: 42.4448, longitude: -76.4995 },
   },
 ];

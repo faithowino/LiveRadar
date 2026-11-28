@@ -25,6 +25,7 @@ import {
 } from './location';
 import { RadarMap } from './RadarMap';
 import { RadarPulse } from './RadarPulse';
+import { RadiusSlider } from './RadiusSlider';
 
 const DEFAULT_LOCATION: UserLocation = {
   latitude: 42.444,
@@ -43,7 +44,15 @@ export default function RadarScreen() {
   const [priceFilter, setPriceFilter] = useState<'Any price' | 'Free' | 'Paid'>('Any price');
   const [ageFilter, setAgeFilter] = useState<'Any age' | 'All ages' | '18+' | '21+'>('Any age');
   const [radiusMiles, setRadiusMiles] = useState(10);
+  const [startupPulseVisible, setStartupPulseVisible] = useState(false);
   const searchInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  const distanceInMiles = (latitude: number, longitude: number) => {
+    const latitudeDistance = (latitude - location.latitude) * 69;
+    const longitudeDistance =
+      (longitude - location.longitude) * 69 * Math.cos((location.latitude * Math.PI) / 180);
+    return Math.sqrt(latitudeDistance ** 2 + longitudeDistance ** 2);
+  };
 
   useEffect(() => {
     const loadLocation = async () => {
@@ -63,6 +72,14 @@ export default function RadarScreen() {
       setLocationLoading(false);
       setPermissionExplanationVisible(true);
     });
+  }, []);
+
+  useEffect(() => {
+    if (!SAMPLE_EVENTS.some((event) => event.date === 'Tonight')) return;
+
+    setStartupPulseVisible(true);
+    const timeout = setTimeout(() => setStartupPulseVisible(false), 5000);
+    return () => clearTimeout(timeout);
   }, []);
 
   const useCurrentLocation = async (): Promise<UserLocation | null> => {
@@ -122,16 +139,27 @@ export default function RadarScreen() {
         (event) =>
           (category === 'All' || event.category === category) &&
           (priceFilter === 'Any price' || event.price === priceFilter) &&
-          (ageFilter === 'Any age' || event.age === ageFilter),
+          (ageFilter === 'Any age' || event.age === ageFilter) &&
+          distanceInMiles(event.coordinates.latitude, event.coordinates.longitude) <= radiusMiles,
       ),
-    [ageFilter, category, priceFilter],
+    [ageFilter, category, location, priceFilter, radiusMiles],
   );
+
+  const handleRegionChange = (region: { latitudeDelta: number }) => {
+    const mapRadius = Math.round(region.latitudeDelta * 34);
+    setRadiusMiles((currentRadius) => Math.min(50, Math.max(currentRadius + 1, mapRadius)));
+  };
 
   return (
     <SafeAreaView edges={['top']} style={styles.container}>
       <View style={styles.mapPlaceholder}>
-        <RadarMap location={location} onMyLocation={useCurrentLocation} />
-        <RadarPulse radiusMiles={radiusMiles} />
+        <RadarMap
+          location={location}
+          onMyLocation={useCurrentLocation}
+          events={filteredEvents}
+          onRegionChange={handleRegionChange}
+        />
+        {startupPulseVisible && <RadarPulse radiusMiles={radiusMiles} />}
         <View style={styles.radarOverlay}>
           <View style={styles.radarHeaderRow}>
             <Text style={styles.headerTitle}>LiveRadar</Text>
@@ -188,19 +216,7 @@ export default function RadarScreen() {
               </TouchableOpacity>
             </View>
             <Text style={styles.filterLabel}>Distance</Text>
-            <View style={styles.filterOptions}>
-              {[5, 10, 25, 50].map((miles) => (
-                <TouchableOpacity
-                  key={miles}
-                  style={[styles.filterOption, radiusMiles === miles && styles.filterOptionActive]}
-                  onPress={() => setRadiusMiles(miles)}
-                >
-                  <Text style={[styles.filterOptionText, radiusMiles === miles && styles.filterOptionTextActive]}>
-                    {miles} mi
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+            <RadiusSlider value={radiusMiles} minimum={1} maximum={50} onChange={setRadiusMiles} />
             <Text style={styles.filterLabel}>Price</Text>
             <View style={styles.filterOptions}>
               {(['Any price', 'Free', 'Paid'] as const).map((price) => (

@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
 import { useState } from 'react';
-import { Modal, Platform, SafeAreaView, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { Image, Modal, Platform, SafeAreaView, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 
 import { styles } from '../../styles/app.styles';
 import type { Event } from '../../types/event';
@@ -60,9 +60,7 @@ export function EventDetailsModal({ event, onClose }: Props) {
         </View>
         {event && (
           <ScrollView showsVerticalScrollIndicator={false}>
-            <View style={styles.posterImage}>
-              <Text style={styles.posterText}>{event.name}</Text>
-            </View>
+            <Image source={event.imageSource} style={styles.posterImage} />
             <Text style={styles.detailsEventName}>{event.name}</Text>
             <View style={styles.highlightChips}>
               <View style={styles.highlightChip}>
