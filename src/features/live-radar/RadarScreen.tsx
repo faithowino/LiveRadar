@@ -26,10 +26,23 @@ import {
 import { RadarMap } from './RadarMap';
 import { RadarPulse } from './RadarPulse';
 import { RadiusSlider } from './RadiusSlider';
+import {
+  eventMatchesBudget,
+  MAX_BUDGET_OPTIONS,
+  prioritizeEventsByInterest,
+  useProfile,
+} from './use-profile';
 
 const DEFAULT_LOCATION: UserLocation = {
   latitude: 42.444,
   longitude: -76.5019,
+};
+
+const distanceInMiles = (latitude: number, longitude: number, location: UserLocation) => {
+  const latitudeDistance = (latitude - location.latitude) * 69;
+  const longitudeDistance =
+    (longitude - location.longitude) * 69 * Math.cos((location.latitude * Math.PI) / 180);
+  return Math.sqrt(latitudeDistance ** 2 + longitudeDistance ** 2);
 };
 
 export default function RadarScreen() {
@@ -41,18 +54,10 @@ export default function RadarScreen() {
   const [manualLocation, setManualLocation] = useState('');
   const [locationError, setLocationError] = useState<string | null>(null);
   const [filtersVisible, setFiltersVisible] = useState(false);
-  const [priceFilter, setPriceFilter] = useState<'Any price' | 'Free' | 'Paid'>('Any price');
   const [ageFilter, setAgeFilter] = useState<'Any age' | 'All ages' | '18+' | '21+'>('Any age');
-  const [radiusMiles, setRadiusMiles] = useState(10);
   const [startupPulseVisible, setStartupPulseVisible] = useState(false);
   const searchInputRef = useRef<ComponentRef<typeof TextInput>>(null);
-
-  const distanceInMiles = (latitude: number, longitude: number) => {
-    const latitudeDistance = (latitude - location.latitude) * 69;
-    const longitudeDistance =
-      (longitude - location.longitude) * 69 * Math.cos((location.latitude * Math.PI) / 180);
-    return Math.sqrt(latitudeDistance ** 2 + longitudeDistance ** 2);
-  };
+  const { attendeeProfile, updateAttendeeProfile } = useProfile();
 
   useEffect(() => {
     const loadLocation = async () => {
@@ -135,19 +140,38 @@ export default function RadarScreen() {
 
   const filteredEvents = useMemo(
     () =>
-      SAMPLE_EVENTS.filter(
-        (event) =>
-          (category === 'All' || event.category === category) &&
-          (priceFilter === 'Any price' || event.price === priceFilter) &&
-          (ageFilter === 'Any age' || event.age === ageFilter) &&
-          distanceInMiles(event.coordinates.latitude, event.coordinates.longitude) <= radiusMiles,
+      prioritizeEventsByInterest(
+        SAMPLE_EVENTS.filter(
+          (event) =>
+            (category === 'All' || event.category === category) &&
+            eventMatchesBudget(event.priceAmount, attendeeProfile.maxBudget) &&
+            (ageFilter === 'Any age' || event.age === ageFilter) &&
+            distanceInMiles(
+              event.coordinates.latitude,
+              event.coordinates.longitude,
+              location,
+            ) <= attendeeProfile.defaultDistanceMiles,
+        ),
+        attendeeProfile.interests,
       ),
-    [ageFilter, category, location, priceFilter, radiusMiles],
+    [
+      ageFilter,
+      attendeeProfile.defaultDistanceMiles,
+      attendeeProfile.interests,
+      attendeeProfile.maxBudget,
+      category,
+      location,
+    ],
   );
 
   const handleRegionChange = (region: { latitudeDelta: number }) => {
     const mapRadius = Math.round(region.latitudeDelta * 34);
-    setRadiusMiles((currentRadius) => Math.min(50, Math.max(currentRadius + 1, mapRadius)));
+    updateAttendeeProfile({
+      defaultDistanceMiles: Math.min(
+        25,
+        Math.max(0.5, mapRadius),
+      ),
+    });
   };
 
   return (
@@ -159,7 +183,9 @@ export default function RadarScreen() {
           events={filteredEvents}
           onRegionChange={handleRegionChange}
         />
-        {startupPulseVisible && <RadarPulse radiusMiles={radiusMiles} />}
+        {startupPulseVisible && (
+          <RadarPulse radiusMiles={attendeeProfile.defaultDistanceMiles} />
+        )}
         <View style={styles.radarOverlay}>
           <View style={styles.radarHeaderRow}>
             <Text style={styles.headerTitle}>LiveRadar</Text>
@@ -216,17 +242,30 @@ export default function RadarScreen() {
               </TouchableOpacity>
             </View>
             <Text style={styles.filterLabel}>Distance</Text>
-            <RadiusSlider value={radiusMiles} minimum={1} maximum={50} onChange={setRadiusMiles} />
-            <Text style={styles.filterLabel}>Price</Text>
+              <RadiusSlider
+                value={attendeeProfile.defaultDistanceMiles}
+                minimum={0.5}
+                maximum={25}
+                onChange={(defaultDistanceMiles) => updateAttendeeProfile({ defaultDistanceMiles })}
+              />
+              <Text style={styles.filterLabel}>Maximum budget</Text>
             <View style={styles.filterOptions}>
-              {(['Any price', 'Free', 'Paid'] as const).map((price) => (
+                {MAX_BUDGET_OPTIONS.map((option) => (
                 <TouchableOpacity
-                  key={price}
-                  style={[styles.filterOption, priceFilter === price && styles.filterOptionActive]}
-                  onPress={() => setPriceFilter(price)}
+                    key={option.value}
+                    style={[
+                      styles.filterOption,
+                      attendeeProfile.maxBudget === option.value && styles.filterOptionActive,
+                    ]}
+                    onPress={() => updateAttendeeProfile({ maxBudget: option.value })}
                 >
-                  <Text style={[styles.filterOptionText, priceFilter === price && styles.filterOptionTextActive]}>
-                    {price}
+                    <Text
+                      style={[
+                        styles.filterOptionText,
+                        attendeeProfile.maxBudget === option.value && styles.filterOptionTextActive,
+                      ]}
+                    >
+                      {option.label}
                   </Text>
                 </TouchableOpacity>
               ))}

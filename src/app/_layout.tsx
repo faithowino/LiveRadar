@@ -9,6 +9,7 @@ import {
 } from '@expo-google-fonts/playfair-display';
 
 import AppShell from '../features/live-radar/AppShell';
+import { ProfileProvider } from '../features/live-radar/use-profile';
 import { SavedEventsProvider } from '../features/live-radar/use-saved-events';
 
 SplashScreen.preventAutoHideAsync();
@@ -35,10 +36,12 @@ export default function RootLayout() {
   }
 
   return (
-    <SavedEventsProvider>
-      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-        <AppShell />
-      </ThemeProvider>
-    </SavedEventsProvider>
+    <ProfileProvider>
+      <SavedEventsProvider>
+        <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+          <AppShell />
+        </ThemeProvider>
+      </SavedEventsProvider>
+    </ProfileProvider>
   );
 }

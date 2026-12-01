@@ -16,7 +16,8 @@ export default function BottomNavigation() {
   return (
     <View style={styles.tabBar}>
       {tabs.map((tab) => {
-        const active = pathname === tab.href;
+        const active =
+          pathname === tab.href || (tab.href === '/profile' && pathname.startsWith('/profile/'));
         return (
           <Link key={tab.href} href={tab.href} style={styles.tabButton}>
             <Ionicons

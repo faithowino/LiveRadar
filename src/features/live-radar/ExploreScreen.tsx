@@ -8,19 +8,25 @@ import type { Event } from '../../types/event';
 import { CategoryChips } from './CategoryChips';
 import { EventCard } from './EventCard';
 import { EventDetailsModal } from './EventDetailsModal';
+import { eventMatchesBudget, prioritizeEventsByInterest, useProfile } from './use-profile';
 
 export default function ExploreScreen() {
   const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
   const [category, setCategory] = useState('All');
   const [query, setQuery] = useState('');
+  const { attendeeProfile } = useProfile();
   const events = useMemo(
     () =>
-      SAMPLE_EVENTS.filter(
-        (event) =>
-          (category === 'All' || event.category === category) &&
-          `${event.name} ${event.location}`.toLowerCase().includes(query.toLowerCase()),
+      prioritizeEventsByInterest(
+        SAMPLE_EVENTS.filter(
+          (event) =>
+            (category === 'All' || event.category === category) &&
+            eventMatchesBudget(event.priceAmount, attendeeProfile.maxBudget) &&
+            `${event.name} ${event.location}`.toLowerCase().includes(query.toLowerCase()),
+        ),
+        attendeeProfile.interests,
       ),
-    [category, query],
+    [attendeeProfile.interests, attendeeProfile.maxBudget, category, query],
   );
 
   return (

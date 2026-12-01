@@ -10,6 +10,7 @@ export type Event = {
   about: string;
   moreInfo: string;
   price: 'Free' | 'Paid';
+  priceAmount: number;
   age: 'All ages' | '18+' | '21+';
   perk: string;
   imageSource: ImageSourcePropType;
