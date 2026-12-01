@@ -5,14 +5,20 @@ export type DefaultDistance = number;
 export type ReminderLeadTime = '15 minutes before' | '1 hour before' | '1 day before';
 export type VerificationType = 'student' | 'business' | null;
 export type HostEventStatus = 'live' | 'upcoming' | 'past';
+export type HostEventAge = 'All ages' | '18+' | '21+';
 
 export type HostEvent = {
   id: string;
   title: string;
   category: string;
+  perk: string;
+  priceAmount: number;
+  age: HostEventAge;
   dateLabel: string;
   time: string;
   venue: string;
+  location: string;
+  imageUri: string | null;
   description: string;
   status: HostEventStatus;
   mapViews: number;

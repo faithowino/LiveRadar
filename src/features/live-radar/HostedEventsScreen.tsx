@@ -1,8 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
+import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import {
   Alert,
+  Image,
   Modal,
   ScrollView,
   Switch,
@@ -16,25 +19,51 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { styles } from '../../styles/app.styles';
 import {
   useProfile,
+  type HostEventAge,
   type HostEvent,
   type HostEventStatus,
 } from './use-profile';
 
-type EventDraft = Pick<
-  HostEvent,
-  'title' | 'category' | 'dateLabel' | 'time' | 'venue' | 'description' | 'status' | 'checkInsEnabled'
->;
+type EventPriceType = 'free' | 'paid';
+
+type EventDraft = Omit<
+  Pick<
+    HostEvent,
+    | 'title'
+    | 'category'
+    | 'perk'
+    | 'priceAmount'
+    | 'age'
+    | 'dateLabel'
+    | 'time'
+    | 'venue'
+    | 'location'
+    | 'imageUri'
+    | 'description'
+    | 'status'
+    | 'checkInsEnabled'
+  >,
+  'priceAmount'
+> & { priceAmount: string; priceType: EventPriceType };
 
 const EMPTY_DRAFT: EventDraft = {
   title: '',
   category: 'Community',
+  perk: '',
+  priceAmount: '',
+  priceType: 'free',
+  age: 'All ages',
   dateLabel: '',
   time: '',
   venue: '',
+  location: '',
+  imageUri: null,
   description: '',
   status: 'upcoming',
   checkInsEnabled: false,
 };
+
+const EVENT_AGE_OPTIONS: HostEventAge[] = ['All ages', '18+', '21+'];
 
 const EVENT_STATUSES: { value: HostEventStatus; label: string }[] = [
   { value: 'upcoming', label: 'Upcoming' },
@@ -48,6 +77,9 @@ export default function HostedEventsScreen() {
   const [editorVisible, setEditorVisible] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [draft, setDraft] = useState<EventDraft>({ ...EMPTY_DRAFT });
+  const [allTimeMetricsVisible, setAllTimeMetricsVisible] = useState(false);
+  const [locationSearchConfirmed, setLocationSearchConfirmed] = useState(false);
+  const [locationSearchMessage, setLocationSearchMessage] = useState('');
 
   const ownedEvents = hostedEvents.filter((event) => hostProfile.hostedEventIds.includes(event.id));
   const isDemoVerified = hostProfile.isVerified && hostProfile.verificationMode === 'demo';
@@ -66,6 +98,8 @@ export default function HostedEventsScreen() {
   const startNewEvent = () => {
     setEditingEventId(null);
     setDraft({ ...EMPTY_DRAFT });
+    setLocationSearchConfirmed(false);
+    setLocationSearchMessage('');
     setEditorVisible(true);
   };
 
@@ -74,19 +108,56 @@ export default function HostedEventsScreen() {
     setDraft({
       title: event.title,
       category: event.category,
+      perk: event.perk,
+      priceAmount: String(event.priceAmount),
+      priceType: event.priceAmount === 0 ? 'free' : 'paid',
+      age: event.age,
       dateLabel: event.dateLabel,
       time: event.time,
       venue: event.venue,
+      location: event.location,
+      imageUri: event.imageUri,
       description: event.description,
       status: event.status,
       checkInsEnabled: event.checkInsEnabled,
     });
+    setLocationSearchConfirmed(false);
+    setLocationSearchMessage('');
     setEditorVisible(true);
   };
 
   const saveEvent = () => {
-    if (!draft.title.trim() || !draft.dateLabel.trim() || !draft.venue.trim()) {
-      Alert.alert('Missing event details', 'Add an event name, date, and venue before saving.');
+    const { priceType, ...eventDraft } = draft;
+    const enteredPrice = Number(draft.priceAmount);
+    const priceAmount = priceType === 'free' ? 0 : enteredPrice;
+    if (
+      !draft.title.trim() ||
+      !draft.dateLabel.trim() ||
+      !draft.venue.trim() ||
+      !draft.location.trim()
+    ) {
+      Alert.alert(
+        'Missing event details',
+        'Add an event name, date, venue, and searchable location before saving.',
+      );
+      return;
+    }
+
+    if (
+      priceType === 'paid' &&
+      (!/^\d+$/.test(draft.priceAmount) ||
+        !Number.isSafeInteger(enteredPrice) ||
+        enteredPrice <= 0)
+    ) {
+      Alert.alert('Invalid price', 'Enter a whole-dollar price greater than $0, or choose Free.');
+      return;
+    }
+
+    if (!locationSearchConfirmed) {
+      Alert.alert(
+        'Check the location',
+        'Search this location on Google Maps before saving the event.',
+      );
       return;
     }
 
@@ -96,12 +167,16 @@ export default function HostedEventsScreen() {
           event.id === editingEventId
             ? {
                 ...event,
-                ...draft,
+                ...eventDraft,
                 title: draft.title.trim(),
                 category: draft.category.trim() || 'Community',
+                perk: draft.perk.trim(),
+                priceAmount,
                 dateLabel: draft.dateLabel.trim(),
                 time: draft.time.trim(),
                 venue: draft.venue.trim(),
+                location: draft.location.trim(),
+                imageUri: draft.imageUri,
                 description: draft.description.trim(),
               }
             : event,
@@ -111,12 +186,15 @@ export default function HostedEventsScreen() {
       const eventId = `host-event-${Date.now()}`;
       const event: HostEvent = {
         id: eventId,
-        ...draft,
+        ...eventDraft,
         title: draft.title.trim(),
         category: draft.category.trim() || 'Community',
+        perk: draft.perk.trim(),
+        priceAmount,
         dateLabel: draft.dateLabel.trim(),
         time: draft.time.trim(),
         venue: draft.venue.trim(),
+        location: draft.location.trim(),
         description: draft.description.trim(),
         mapViews: 0,
         saves: 0,
@@ -128,6 +206,53 @@ export default function HostedEventsScreen() {
     }
 
     setEditorVisible(false);
+  };
+
+  const searchLocationOnGoogleMaps = async (location: string) => {
+    const query = location.trim();
+    if (!query) {
+      Alert.alert('Location required', 'Enter an address or place before searching Google Maps.');
+      return false;
+    }
+
+    try {
+      const url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+      await Linking.openURL(url);
+      setLocationSearchConfirmed(true);
+      setLocationSearchMessage('Google Maps search opened. Confirm the location before saving.');
+      return true;
+    } catch {
+      setLocationSearchConfirmed(false);
+      setLocationSearchMessage('Google Maps could not be opened. Check the address and try again.');
+      Alert.alert('Could not open Google Maps', 'Please try the location search again.');
+      return false;
+    }
+  };
+
+  const searchSavedEventLocation = async (location: string) => {
+    try {
+      const url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`;
+      await Linking.openURL(url);
+    } catch {
+      Alert.alert('Could not open Google Maps', 'Please try opening this event location again.');
+    }
+  };
+
+  const chooseEventPoster = async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [4, 3],
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets[0]) {
+        setDraft((current) => ({ ...current, imageUri: result.assets[0].uri }));
+      }
+    } catch {
+      Alert.alert('Could not open photos', 'Please try selecting an event poster again.');
+    }
   };
 
   const repeatNextWeek = (event: HostEvent) => {
@@ -211,29 +336,47 @@ export default function HostedEventsScreen() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.hostDashboardContent}
         >
-          <View style={styles.hostReachCard}>
-            <View style={styles.hostReachHeader}>
-              <View>
-                <Text style={styles.hostReachTitle}>Total Ithaca reach</Text>
-                <Text style={styles.profileSectionCaption}>Demo metrics · not live analytics</Text>
-              </View>
-              <View style={styles.hostDemoBadge}>
-                <Text style={styles.hostDemoBadgeText}>DEMO</Text>
-              </View>
-            </View>
-            <View style={styles.hostReachMetrics}>
-              {([
-                ['Map views', totals.mapViews],
-                ['Saves', totals.saves],
-                ['Directions', totals.directions],
-              ] as const).map(([label, total]) => (
-                <View key={label} style={styles.hostReachMetric}>
-                  <Text style={styles.hostReachValue}>{total.toLocaleString()}</Text>
-                  <Text style={styles.hostReachLabel}>{label}</Text>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ expanded: allTimeMetricsVisible }}
+            style={styles.hostSummaryButton}
+            onPress={() => setAllTimeMetricsVisible((visible) => !visible)}
+          >
+            <Ionicons name="stats-chart-outline" size={17} color="#4B2E83" />
+            <Text style={styles.hostSummaryButtonText}>
+              {allTimeMetricsVisible ? 'Hide all-time summary' : 'Show all-time summary'}
+            </Text>
+            <Ionicons
+              name={allTimeMetricsVisible ? 'chevron-up' : 'chevron-down'}
+              size={17}
+              color="#4B2E83"
+            />
+          </TouchableOpacity>
+          {allTimeMetricsVisible ? (
+            <View style={styles.hostReachCard}>
+              <View style={styles.hostReachHeader}>
+                <View>
+                  <Text style={styles.hostReachTitle}>All-time metrics</Text>
+                  <Text style={styles.profileSectionCaption}>Across all events · demo data</Text>
                 </View>
-              ))}
+                <View style={styles.hostDemoBadge}>
+                  <Text style={styles.hostDemoBadgeText}>DEMO</Text>
+                </View>
+              </View>
+              <View style={styles.hostReachMetrics}>
+                {([
+                  ['Map views', totals.mapViews],
+                  ['Saves', totals.saves],
+                  ['Directions', totals.directions],
+                ] as const).map(([label, total]) => (
+                  <View key={label} style={styles.hostReachMetric}>
+                    <Text style={styles.hostReachValue}>{total.toLocaleString()}</Text>
+                    <Text style={styles.hostReachLabel}>{label}</Text>
+                  </View>
+                ))}
+              </View>
             </View>
-          </View>
+          ) : null}
 
           <View style={styles.hostDashboardTabs}>
             {([
@@ -266,12 +409,32 @@ export default function HostedEventsScreen() {
             eventsForTab.map((event) => (
               <View key={event.id} style={styles.hostEventCard}>
                 <View style={styles.hostEventHeader}>
-                  <View style={styles.hostEventTitleGroup}>
-                    <Text style={styles.hostEventTitle}>{event.title}</Text>
-                    <Text style={styles.hostEventMeta}>
-                      {event.dateLabel}{event.time ? ` · ${event.time}` : ''}
-                    </Text>
-                    <Text style={styles.hostEventMeta}>{event.venue}</Text>
+                  <View style={styles.hostEventMain}>
+                    {event.imageUri ? (
+                      <Image source={{ uri: event.imageUri }} style={styles.hostEventPoster} />
+                    ) : (
+                      <View style={styles.hostEventPoster}>
+                        <Ionicons name="image-outline" size={22} color="#7A5CFF" />
+                      </View>
+                    )}
+                    <View style={styles.hostEventTitleGroup}>
+                      <Text style={styles.hostEventTitle}>{event.title}</Text>
+                      <Text style={styles.hostEventMeta}>
+                        {event.dateLabel}{event.time ? ` · ${event.time}` : ''}
+                      </Text>
+                      <Text style={styles.hostEventMeta}>{event.venue}</Text>
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        style={styles.hostEventLocationButton}
+                        onPress={() => searchSavedEventLocation(event.location)}
+                      >
+                        <Ionicons name="location-outline" size={13} color="#7A5CFF" />
+                        <Text style={styles.hostEventLocationText} numberOfLines={1}>
+                          {event.location}
+                        </Text>
+                        <Ionicons name="open-outline" size={12} color="#7A5CFF" />
+                      </TouchableOpacity>
+                    </View>
                   </View>
                   {event.status === 'live' ? (
                     <View style={styles.hostLiveBadge}>
@@ -279,6 +442,21 @@ export default function HostedEventsScreen() {
                       <Text style={styles.hostLiveText}>LIVE</Text>
                     </View>
                   ) : null}
+                </View>
+                {event.perk ? (
+                  <View style={[styles.highlightChip, styles.hostEventPerk]}>
+                    <Text style={styles.highlightChipText}>{event.perk}</Text>
+                  </View>
+                ) : null}
+                <View style={styles.hostEventFacts}>
+                  <View style={styles.highlightChip}>
+                    <Text style={styles.highlightChipText}>
+                      {event.priceAmount === 0 ? 'Free' : `$${event.priceAmount}`}
+                    </Text>
+                  </View>
+                  <View style={styles.highlightChip}>
+                    <Text style={styles.highlightChipText}>{event.age}</Text>
+                  </View>
                 </View>
                 <View style={styles.hostEventMetrics}>
                   {([
@@ -364,6 +542,42 @@ export default function HostedEventsScreen() {
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={styles.hostFormContent}
               >
+                <View style={styles.hostPosterEditor}>
+                  {draft.imageUri ? (
+                    <Image
+                      source={{ uri: draft.imageUri }}
+                      style={styles.hostPosterPreview}
+                      accessibilityLabel="Event poster preview"
+                    />
+                  ) : (
+                    <View style={styles.hostPosterPreview}>
+                      <Ionicons name="image-outline" size={30} color="#7A5CFF" />
+                      <Text style={styles.hostPosterPlaceholderText}>Event poster</Text>
+                    </View>
+                  )}
+                  <View style={styles.hostPosterActions}>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      style={styles.profilePhotoButton}
+                      onPress={chooseEventPoster}
+                    >
+                      <Ionicons name="image-outline" size={16} color="#4B2E83" />
+                      <Text style={styles.profilePhotoButtonText}>
+                        {draft.imageUri ? 'Change poster' : 'Upload poster'}
+                      </Text>
+                    </TouchableOpacity>
+                    {draft.imageUri ? (
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        onPress={() =>
+                          setDraft((current) => ({ ...current, imageUri: null }))
+                        }
+                      >
+                        <Text style={styles.profileRemovePhoto}>Remove poster</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
+                </View>
                 <Text style={styles.profileFieldLabel}>Event name</Text>
                 <TextInput
                   accessibilityLabel="Event name"
@@ -382,6 +596,95 @@ export default function HostedEventsScreen() {
                   placeholder="Music"
                   placeholderTextColor="#A0988E"
                 />
+                <Text style={styles.profileFieldLabel}>Perk or special offer (optional)</Text>
+                <TextInput
+                  accessibilityLabel="Perk or special offer"
+                  style={styles.profileField}
+                  value={draft.perk}
+                  onChangeText={(perk) => setDraft((current) => ({ ...current, perk }))}
+                  placeholder="Free entry before 9 PM"
+                  placeholderTextColor="#A0988E"
+                  maxLength={100}
+                />
+                <Text style={styles.profileFieldLabel}>Price</Text>
+                <View style={styles.profileReminderOptions}>
+                  {(['free', 'paid'] as const).map((priceType) => {
+                    const selected = draft.priceType === priceType;
+                    return (
+                      <TouchableOpacity
+                        key={priceType}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: selected }}
+                        style={[
+                          styles.profileReminderOption,
+                          selected && styles.profileReminderOptionSelected,
+                        ]}
+                        onPress={() =>
+                          setDraft((current) => ({
+                            ...current,
+                            priceType,
+                            priceAmount:
+                              priceType === 'paid' && current.priceAmount === '0'
+                                ? ''
+                                : current.priceAmount,
+                          }))
+                        }
+                      >
+                        <Text
+                          style={[
+                            styles.profileReminderOptionText,
+                            selected && styles.profileReminderOptionTextSelected,
+                          ]}
+                        >
+                          {priceType === 'free' ? 'Free' : 'Paid'}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                {draft.priceType === 'paid' ? (
+                  <>
+                    <Text style={styles.profileFieldLabel}>Price in whole dollars (USD)</Text>
+                    <TextInput
+                      accessibilityLabel="Price in whole US dollars"
+                      style={styles.profileField}
+                      value={draft.priceAmount}
+                      onChangeText={(priceAmount) =>
+                        setDraft((current) => ({ ...current, priceAmount }))
+                      }
+                      placeholder="10"
+                      placeholderTextColor="#A0988E"
+                      keyboardType="number-pad"
+                    />
+                  </>
+                ) : null}
+                <Text style={styles.profileFieldLabel}>Age restriction</Text>
+                <View style={styles.profileReminderOptions}>
+                  {EVENT_AGE_OPTIONS.map((age) => {
+                    const selected = draft.age === age;
+                    return (
+                      <TouchableOpacity
+                        key={age}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: selected }}
+                        style={[
+                          styles.profileReminderOption,
+                          selected && styles.profileReminderOptionSelected,
+                        ]}
+                        onPress={() => setDraft((current) => ({ ...current, age }))}
+                      >
+                        <Text
+                          style={[
+                            styles.profileReminderOptionText,
+                            selected && styles.profileReminderOptionTextSelected,
+                          ]}
+                        >
+                          {age}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
                 <Text style={styles.profileFieldLabel}>Date label</Text>
                 <TextInput
                   accessibilityLabel="Date label"
@@ -400,15 +703,46 @@ export default function HostedEventsScreen() {
                   placeholder="7:00 PM"
                   placeholderTextColor="#A0988E"
                 />
-                <Text style={styles.profileFieldLabel}>Venue</Text>
+                <Text style={styles.profileFieldLabel}>Venue name</Text>
                 <TextInput
-                  accessibilityLabel="Venue"
+                  accessibilityLabel="Venue name"
                   style={styles.profileField}
                   value={draft.venue}
                   onChangeText={(venue) => setDraft((current) => ({ ...current, venue }))}
-                  placeholder="Venue or neighborhood"
+                  placeholder="Venue or organization"
                   placeholderTextColor="#A0988E"
                 />
+                <Text style={styles.profileFieldLabel}>Location or address</Text>
+                <TextInput
+                  accessibilityLabel="Location or address"
+                  style={styles.profileField}
+                  value={draft.location}
+                  onChangeText={(location) => {
+                    setDraft((current) => ({ ...current, location }));
+                    setLocationSearchConfirmed(false);
+                    setLocationSearchMessage('');
+                  }}
+                  placeholder="Venue address or searchable place"
+                  placeholderTextColor="#A0988E"
+                />
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={styles.hostLocationSearchButton}
+                  onPress={() => searchLocationOnGoogleMaps(draft.location)}
+                >
+                  <Ionicons name="map-outline" size={16} color="#4B2E83" />
+                  <Text style={styles.hostLocationSearchText}>Search location on Google Maps</Text>
+                </TouchableOpacity>
+                {locationSearchMessage ? (
+                  <Text
+                    style={[
+                      styles.hostLocationSearchStatus,
+                      locationSearchConfirmed && styles.hostLocationSearchStatusSuccess,
+                    ]}
+                  >
+                    {locationSearchMessage}
+                  </Text>
+                ) : null}
                 <Text style={styles.profileFieldLabel}>Description</Text>
                 <TextInput
                   accessibilityLabel="Description"
