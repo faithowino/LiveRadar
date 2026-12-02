@@ -484,6 +484,7 @@ export default function RadarScreen() {
                 <Ionicons name="close" size={24} color="#2C2A29" />
               </TouchableOpacity>
             </View>
+            <Text style={styles.filterLabel}>Distance</Text>
             <RadiusSlider
               value={sessionRadiusMiles}
               minimum={0.5}
