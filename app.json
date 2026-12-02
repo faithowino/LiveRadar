@@ -31,7 +31,8 @@
         {
           "locationWhenInUsePermission": "Allow LiveRadar to use your location so we can show nearby events, experiences, and activities."
         }
-      ]
+      ],
+      "@react-native-community/datetimepicker"
     ]
   }
 }

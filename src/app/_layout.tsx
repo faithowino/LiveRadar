@@ -11,6 +11,7 @@ import {
 import AppShell from '../features/live-radar/AppShell';
 import { ProfileProvider } from '../features/live-radar/use-profile';
 import { SavedEventsProvider } from '../features/live-radar/use-saved-events';
+import { EventsProvider } from '../features/live-radar/use-events';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -36,12 +37,14 @@ export default function RootLayout() {
   }
 
   return (
-    <ProfileProvider>
-      <SavedEventsProvider>
-        <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-          <AppShell />
-        </ThemeProvider>
-      </SavedEventsProvider>
-    </ProfileProvider>
+    <EventsProvider>
+      <ProfileProvider>
+        <SavedEventsProvider>
+          <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+            <AppShell />
+          </ThemeProvider>
+        </SavedEventsProvider>
+      </ProfileProvider>
+    </EventsProvider>
   );
 }

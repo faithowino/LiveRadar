@@ -63,11 +63,18 @@ type UserRecord = {
 };
 
 type ProfileContextValue = UserRecord & {
+  userId: string | null;
+  hostId: string | null;
   updateAttendeeProfile: (changes: Partial<AttendeeProfile>) => void;
   updateHostProfile: (changes: Partial<HostProfile>) => void;
   updateHostedEvents: (events: HostEvent[]) => void;
   updateEventNotificationPreferences: (changes: Partial<EventNotificationPreferences>) => void;
 };
+
+type ProfileProviderProps = PropsWithChildren<{
+  userId?: string | null;
+  hostId?: string | null;
+}>;
 
 export const MAX_BUDGET_OPTIONS: { value: MaxBudget; label: string }[] = [
   { value: 'free', label: 'Free only' },
@@ -113,11 +120,17 @@ const INITIAL_USER: UserRecord = {
 
 const ProfileContext = createContext<ProfileContextValue | null>(null);
 
-export function ProfileProvider({ children }: PropsWithChildren) {
+export function ProfileProvider({
+  children,
+  userId = null,
+  hostId = null,
+}: ProfileProviderProps) {
   const [user, setUser] = useState(INITIAL_USER);
   const value = useMemo(
     () => ({
       ...user,
+      userId,
+      hostId,
       updateAttendeeProfile: (changes: Partial<AttendeeProfile>) =>
         setUser((currentUser) => ({
           ...currentUser,
@@ -142,7 +155,7 @@ export function ProfileProvider({ children }: PropsWithChildren) {
           },
         })),
     }),
-    [user],
+    [hostId, user, userId],
   );
 
   return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>;

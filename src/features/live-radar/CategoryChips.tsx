@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
 
 import { styles } from '../../styles/app.styles';
+import type { ApiCategory } from '../../lib/api';
 
 type CategoryIcon = keyof typeof Ionicons.glyphMap;
 
@@ -37,16 +38,24 @@ export function getCategoryIcon(category: string): CategoryIcon {
 type Props = {
   selected: string;
   onChange: (category: string) => void;
+  categories?: readonly ApiCategory[];
 };
 
-export function CategoryChips({ selected, onChange }: Props) {
+export function CategoryChips({ selected, onChange, categories }: Props) {
+  const options = categories?.length
+    ? [
+        { label: 'All', icon: 'compass-outline' as const },
+        ...categories.map(({ label }) => ({ label, icon: getCategoryIcon(label) })),
+      ]
+    : RADAR_CATEGORY_OPTIONS;
+
   return (
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
       style={styles.categoriesContainer}
     >
-      {RADAR_CATEGORY_OPTIONS.map(({ label, icon }) => {
+      {options.map(({ label, icon }) => {
         const isSelected = selected === label;
         const color = isSelected ? '#FFFFFF' : '#656070';
         return (

@@ -3,6 +3,7 @@ import type { ComponentRef } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Image,
   Modal,
@@ -14,9 +15,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { SAMPLE_EVENTS } from '../../data/sample-events';
 import { styles } from '../../styles/app.styles';
-import type { Event } from '../../types/event';
+import { formatEventPrice, type Event } from '../../types/event';
 import { CategoryChips } from './CategoryChips';
 import { EventDetailsModal } from './EventDetailsModal';
 import {
@@ -28,6 +28,7 @@ import {
 } from './location';
 import { RadarMap } from './RadarMap';
 import { RadiusSlider } from './RadiusSlider';
+import { useEvents } from './use-events';
 import {
   eventMatchesBudget,
   MAX_BUDGET_OPTIONS,
@@ -42,8 +43,33 @@ const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'satur
 
 const isLiveEvent = (event: Event) => event.status === 'live' || event.date === 'Tonight';
 
+const isTonightEvent = (event: Event) => {
+  if (event.date === 'Tonight') return true;
+  if (!event.startsAt) return false;
+
+  const startsAt = new Date(event.startsAt);
+  if (!Number.isFinite(startsAt.getTime())) return false;
+
+  const timezone = event.timezone;
+  const dateFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: timezone });
+  const hourFormatter = new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric',
+    hourCycle: 'h23',
+    timeZone: timezone,
+  });
+  const today = dateFormatter.format(new Date());
+  const eventDate = dateFormatter.format(startsAt);
+  const eventHour = Number(hourFormatter.format(startsAt));
+  return today === eventDate && eventHour >= 17;
+};
+
 const isThisWeekEvent = (event: Event) => {
   if (event.status === 'past') return false;
+  if (event.startsAt) {
+    const startsAt = new Date(event.startsAt).getTime();
+    const now = Date.now();
+    return Number.isFinite(startsAt) && startsAt >= now && startsAt < now + 7 * 24 * 60 * 60 * 1000;
+  }
   const date = event.date.toLowerCase();
   return ['today', 'tonight', 'tomorrow', 'this week', ...WEEKDAYS].some((day) =>
     date.includes(day),
@@ -55,7 +81,7 @@ const matchesTimeFilter = (event: Event, filter: TimeFilter) => {
     case 'Live Now':
       return isLiveEvent(event);
     case 'Tonight':
-      return event.date === 'Tonight';
+      return isTonightEvent(event);
     case 'This Week':
       return isThisWeekEvent(event);
     case 'All':
@@ -77,7 +103,14 @@ const distanceInMiles = (latitude: number, longitude: number, location: UserLoca
 
 export default function RadarScreen() {
   const { attendeeProfile, updateAttendeeProfile } = useProfile();
-  const { savedEventIds, toggleSaved } = useSavedEvents();
+  const { events, categories, error: eventsError, categoriesError, isLoading, refresh, recordMetric } =
+    useEvents();
+  const {
+    savedEventIds,
+    toggleSaved,
+    canSave,
+    pendingEventIds,
+  } = useSavedEvents();
   const carouselRef = useRef<FlatList<Event>>(null);
   const { width: screenWidth } = useWindowDimensions();
   const carouselCardWidth = Math.min(screenWidth - 32, 440);
@@ -98,6 +131,7 @@ export default function RadarScreen() {
   );
   const [radiusFitRequest, setRadiusFitRequest] = useState(0);
   const [activeEventId, setActiveEventId] = useState<string | null>(null);
+  const [metricError, setMetricError] = useState<string | null>(null);
   const searchInputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => {
@@ -179,7 +213,7 @@ export default function RadarScreen() {
   const filteredEvents = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase();
     return prioritizeEventsByInterest(
-      SAMPLE_EVENTS.filter(
+      events.filter(
         (event) =>
           (category === 'All' ||
             event.categories?.includes(category) ||
@@ -201,6 +235,7 @@ export default function RadarScreen() {
     );
   }, [
     ageFilter,
+    events,
     attendeeProfile.interests,
     attendeeProfile.maxBudget,
     category,
@@ -242,6 +277,10 @@ export default function RadarScreen() {
 
   const handleMapEventSelect = (event: Event) => {
     setActiveEventId(event.id);
+    setMetricError(null);
+    void recordMetric(event.id, 'map_view').catch(() => {
+      setMetricError('Could not record this map view.');
+    });
     const index = filteredEvents.findIndex((item) => item.id === event.id);
     if (index >= 0) {
       carouselRef.current?.scrollToOffset({
@@ -269,6 +308,22 @@ export default function RadarScreen() {
     setSearchQuery('');
     setActiveEventId(null);
     carouselRef.current?.scrollToOffset({ offset: 0, animated: false });
+  };
+
+  const handleSave = async (eventId: string) => {
+    if (!canSave) {
+      Alert.alert('Sign in required', 'Saved events will be available after sign-in is connected.');
+      return;
+    }
+
+    try {
+      await toggleSaved(eventId);
+    } catch (saveError) {
+      Alert.alert(
+        'Could not update saved events',
+        saveError instanceof Error ? saveError.message : 'Please try again.',
+      );
+    }
   };
 
   return (
@@ -331,7 +386,11 @@ export default function RadarScreen() {
               </TouchableOpacity>
             </View>
           ) : null}
-          <CategoryChips selected={category} onChange={handleCategoryChange} />
+          <CategoryChips
+            selected={category}
+            onChange={handleCategoryChange}
+            categories={categories}
+          />
           <View style={styles.timeFilterRow}>
             {TIME_FILTERS.map((filter) => {
               const isSelected = timeFilter === filter;
@@ -355,6 +414,20 @@ export default function RadarScreen() {
               );
             })}
           </View>
+          {isLoading ? <ActivityIndicator color="#7A5CFF" /> : null}
+          {eventsError || categoriesError || metricError ? (
+            <View style={styles.radarLocationErrorBanner}>
+              <Text style={styles.radarLocationErrorText}>
+                {eventsError ??
+                  (categoriesError ? `Categories could not be loaded: ${categoriesError}` : metricError)}
+              </Text>
+              {eventsError || categoriesError ? (
+                <TouchableOpacity accessibilityRole="button" onPress={() => void refresh()}>
+                  <Text style={styles.profileSectionAction}>Retry</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          ) : null}
         </View>
         {filteredEvents.length ? (
           <FlatList
@@ -389,6 +462,7 @@ export default function RadarScreen() {
                 location,
               );
               const isSaved = savedEventIds.includes(item.id);
+              const isSavePending = pendingEventIds.includes(item.id);
 
               return (
                 <TouchableOpacity
@@ -418,7 +492,7 @@ export default function RadarScreen() {
                           </View>
                         ) : null}
                         <Text style={styles.radarEventPrice}>
-                          {item.priceAmount === 0 ? 'Free' : `$${item.priceAmount}`}
+                          {formatEventPrice(item)}
                         </Text>
                       </View>
                       <Text style={styles.cardTitle} numberOfLines={1}>
@@ -436,11 +510,19 @@ export default function RadarScreen() {
                         </Text>
                         <TouchableOpacity
                           accessibilityRole="button"
-                          accessibilityLabel={isSaved ? 'Unsave event' : 'Save event'}
+                          accessibilityLabel={
+                            canSave
+                              ? isSaved
+                                ? 'Unsave event'
+                                : 'Save event'
+                              : 'Sign in to save event'
+                          }
+                          accessibilityState={{ disabled: isSavePending }}
                           style={styles.radarSaveButton}
+                          disabled={isSavePending}
                           onPress={(pressEvent) => {
                             pressEvent.stopPropagation();
-                            toggleSaved(item.id);
+                            void handleSave(item.id);
                           }}
                         >
                           <Ionicons
@@ -458,7 +540,18 @@ export default function RadarScreen() {
           />
         ) : (
           <View style={[styles.radarCarousel, styles.radarEmptyCard]}>
-            <Text style={styles.radarEmptyText}>No events match these filters.</Text>
+            <Text style={styles.radarEmptyText}>
+              {isLoading ? 'Loading events...' : 'No events match these filters.'}
+            </Text>
+            {eventsError ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                style={styles.radarResetButton}
+                onPress={() => void refresh()}
+              >
+                <Text style={styles.radarResetButtonText}>Retry</Text>
+              </TouchableOpacity>
+            ) : null}
             <TouchableOpacity
               accessibilityRole="button"
               style={styles.radarResetButton}

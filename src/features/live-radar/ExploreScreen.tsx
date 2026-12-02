@@ -1,13 +1,21 @@
 import { useMemo, useState } from 'react';
-import { FlatList, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  FlatList,
+  RefreshControl,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { SAMPLE_EVENTS } from '../../data/sample-events';
 import { styles } from '../../styles/app.styles';
 import type { Event } from '../../types/event';
 import { CategoryChips } from './CategoryChips';
 import { EventCard } from './EventCard';
 import { EventDetailsModal } from './EventDetailsModal';
+import { useEvents } from './use-events';
 import { eventMatchesBudget, prioritizeEventsByInterest, useProfile } from './use-profile';
 
 export default function ExploreScreen() {
@@ -15,10 +23,11 @@ export default function ExploreScreen() {
   const [category, setCategory] = useState('All');
   const [query, setQuery] = useState('');
   const { attendeeProfile } = useProfile();
+  const { events: allEvents, categories, categoriesError, error, isLoading, refresh } = useEvents();
   const events = useMemo(
     () =>
       prioritizeEventsByInterest(
-        SAMPLE_EVENTS.filter(
+        allEvents.filter(
           (event) =>
             (category === 'All' ||
               event.categories?.includes(category) ||
@@ -30,7 +39,19 @@ export default function ExploreScreen() {
         ),
         attendeeProfile.interests,
       ),
-    [attendeeProfile.interests, attendeeProfile.maxBudget, category, query],
+    [allEvents, attendeeProfile.interests, attendeeProfile.maxBudget, category, query],
+  );
+  const emptyState = error ? (
+    <View style={{ alignItems: 'center', gap: 8, padding: 24 }}>
+      <Text style={styles.emptyText}>Events could not be loaded.</Text>
+      <TouchableOpacity accessibilityRole="button" onPress={() => void refresh()}>
+        <Text style={styles.profileSectionAction}>Retry</Text>
+      </TouchableOpacity>
+    </View>
+  ) : isLoading ? (
+    <ActivityIndicator color="#7A5CFF" style={{ padding: 24 }} />
+  ) : (
+    <Text style={styles.emptyText}>No events found.</Text>
   );
 
   return (
@@ -44,26 +65,41 @@ export default function ExploreScreen() {
             value={query}
             onChangeText={setQuery}
           />
-          <CategoryChips selected={category} onChange={setCategory} />
+          <CategoryChips selected={category} onChange={setCategory} categories={categories} />
         </View>
+        {error || categoriesError ? (
+          <View style={styles.radarLocationErrorBanner}>
+            <Text style={styles.radarLocationErrorText}>
+              {error ?? `Categories could not be loaded: ${categoriesError}`}
+            </Text>
+            <TouchableOpacity accessibilityRole="button" onPress={() => void refresh()}>
+              <Text style={styles.profileSectionAction}>Retry</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
 
         <Text style={styles.sectionHeading}>Near You</Text>
         <FlatList
           data={events}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => <EventCard event={item} onPress={setSelectedEvent} />}
-          ListEmptyComponent={<Text style={styles.emptyText}>No events found.</Text>}
+          ListEmptyComponent={emptyState}
+          refreshControl={
+            <RefreshControl refreshing={isLoading} onRefresh={() => void refresh()} />
+          }
         />
 
-        <Text style ={styles.sectionHeading}>Popular</Text>
+        <Text style={styles.sectionHeading}>Popular</Text>
         <FlatList
-          data = {events}
-          keyExtractor = {(item) => item.id}
-          renderItem = {({item}) => <EventCard event = {item} onPress = {setSelectedEvent} />}
-          ListEmptyComponent = {<Text style = {styles.emptyText}>No events found.</Text>}
+          data={events}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => <EventCard event={item} onPress={setSelectedEvent} />}
+          ListEmptyComponent={emptyState}
+          refreshControl={
+            <RefreshControl refreshing={isLoading} onRefresh={() => void refresh()} />
+          }
         />
-      
-        
+
         <EventDetailsModal event={selectedEvent} onClose={() => setSelectedEvent(null)} />
       </View>
     </SafeAreaView>

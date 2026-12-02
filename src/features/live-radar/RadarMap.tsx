@@ -4,7 +4,7 @@ import { Animated, Text, TouchableOpacity, View } from 'react-native';
 import MapView, { Circle, Marker, type Region } from 'react-native-maps';
 
 import { styles } from '../../styles/app.styles';
-import type { Event } from '../../types/event';
+import { formatEventPrice, type Event } from '../../types/event';
 import { getCategoryIcon } from './CategoryChips';
 import type { UserLocation } from './location';
 
@@ -71,7 +71,7 @@ function EventMapMarker({ event, isSelected, onPress }: MarkerProps) {
     return () => animation.stop();
   }, [isLive, pulse]);
 
-  const price = event.priceAmount === 0 ? 'Free' : `$${event.priceAmount}`;
+  const price = formatEventPrice(event);
   const icon = getCategoryIcon(event.categories?.[0] ?? event.category);
   const ringOpacity = pulse.interpolate({
     inputRange: [0.75, 1.28],

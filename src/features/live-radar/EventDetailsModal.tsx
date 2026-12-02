@@ -1,10 +1,21 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
 import { useState } from 'react';
-import { Image, Modal, Platform, SafeAreaView, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import {
+  Alert,
+  Image,
+  Modal,
+  Platform,
+  SafeAreaView,
+  ScrollView,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 
+import { recordEventMetric } from '../../lib/api';
 import { styles } from '../../styles/app.styles';
-import type { Event } from '../../types/event';
+import { formatEventPrice, type Event } from '../../types/event';
 import { useSavedEvents } from './use-saved-events';
 
 type Props = {
@@ -15,8 +26,9 @@ type Props = {
 export function EventDetailsModal({ event, onClose }: Props) {
   const { savedEventIds, toggleSaved } = useSavedEvents();
   const [aboutExpanded, setAboutExpanded] = useState(false);
-  const [directionsError, setDirectionsError] = useState(false);
+  const [directionsError, setDirectionsError] = useState<string | null>(null);
   const isSaved = event ? savedEventIds.includes(event.id) : false;
+  const { canSave } = useSavedEvents();
   const hasMoreAboutText = event ? event.about.length > 150 : false;
 
   const openDirections = async () => {
@@ -28,13 +40,42 @@ export function EventDetailsModal({ event, onClose }: Props) {
         ? `maps://?daddr=${destination}&dirflg=d`
         : `https://www.google.com/maps/dir/?api=1&destination=${destination}`;
 
-    const canOpen = await Linking.canOpenURL(url);
-    if (!canOpen) {
-      setDirectionsError(true);
+    try {
+      const canOpen = await Linking.canOpenURL(url);
+      if (!canOpen) {
+        setDirectionsError('Directions are unavailable on this device.');
+        return;
+      }
+
+      await Linking.openURL(url);
+    } catch {
+      setDirectionsError('Could not open directions for this event.');
       return;
     }
 
-    await Linking.openURL(url);
+    try {
+      await recordEventMetric(event.id, 'directions_click');
+      setDirectionsError(null);
+    } catch {
+      setDirectionsError('Directions opened, but the click could not be recorded.');
+    }
+  };
+
+  const handleSave = async () => {
+    if (!event) return;
+    if (!canSave) {
+      Alert.alert('Sign in required', 'Saved events will be available after sign-in is connected.');
+      return;
+    }
+
+    try {
+      await toggleSaved(event.id);
+    } catch (saveError) {
+      Alert.alert(
+        'Could not update saved events',
+        saveError instanceof Error ? saveError.message : 'Please try again.',
+      );
+    }
   };
 
   return (
@@ -47,8 +88,14 @@ export function EventDetailsModal({ event, onClose }: Props) {
           {event && (
             <TouchableOpacity
               style={styles.saveButton}
-              onPress={() => toggleSaved(event.id)}
-              accessibilityLabel={isSaved ? 'Remove event from saved events' : 'Save event'}
+              onPress={() => void handleSave()}
+              accessibilityLabel={
+                canSave
+                  ? isSaved
+                    ? 'Remove event from saved events'
+                    : 'Save event'
+                  : 'Sign in to save event'
+              }
             >
               <Ionicons
                 name={isSaved ? 'heart' : 'heart-outline'}
@@ -71,7 +118,7 @@ export function EventDetailsModal({ event, onClose }: Props) {
                 ),
               )}
               <View style={styles.highlightChip}>
-                <Text style={styles.highlightChipText}>{event.price}</Text>
+                <Text style={styles.highlightChipText}>{formatEventPrice(event)}</Text>
               </View>
             </View>
             <View style={styles.detailsBox}>
@@ -110,9 +157,7 @@ export function EventDetailsModal({ event, onClose }: Props) {
                 </TouchableOpacity>
               </View>
             </View>
-            {directionsError && (
-              <Text style={styles.locationError}>Directions are unavailable on this device.</Text>
-            )}
+            {directionsError ? <Text style={styles.locationError}>{directionsError}</Text> : null}
           </ScrollView>
         )}
       </SafeAreaView>
