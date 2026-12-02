@@ -14,7 +14,9 @@ export function EventCard({ event, onPress, showDate = false }: Props) {
     <TouchableOpacity style={styles.eventCard} onPress={() => onPress(event)}>
       <Image source={event.imageSource} style={styles.cardThumbnail} />
       <View style={styles.cardContent}>
-        <Text style={styles.cardCategory}>{event.category}</Text>
+        <Text style={styles.cardCategory}>
+          {event.categories?.join(' · ') || event.category}
+        </Text>
         <Text style={styles.cardTitle}>{event.name}</Text>
         <Text style={styles.cardSubText}>
           {showDate ? `${event.date} • ${event.time}` : event.location}

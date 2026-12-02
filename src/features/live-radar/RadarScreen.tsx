@@ -1,12 +1,15 @@
+import { Ionicons } from '@expo/vector-icons';
 import type { ComponentRef } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Ionicons } from '@expo/vector-icons';
 import {
   ActivityIndicator,
+  FlatList,
+  Image,
   Modal,
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -24,7 +27,6 @@ import {
   type UserLocation,
 } from './location';
 import { RadarMap } from './RadarMap';
-import { RadarPulse } from './RadarPulse';
 import { RadiusSlider } from './RadiusSlider';
 import {
   eventMatchesBudget,
@@ -32,6 +34,34 @@ import {
   prioritizeEventsByInterest,
   useProfile,
 } from './use-profile';
+import { useSavedEvents } from './use-saved-events';
+
+const TIME_FILTERS = ['All', 'Live Now', 'Tonight', 'This Week'] as const;
+type TimeFilter = (typeof TIME_FILTERS)[number];
+const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+
+const isLiveEvent = (event: Event) => event.status === 'live' || event.date === 'Tonight';
+
+const isThisWeekEvent = (event: Event) => {
+  if (event.status === 'past') return false;
+  const date = event.date.toLowerCase();
+  return ['today', 'tonight', 'tomorrow', 'this week', ...WEEKDAYS].some((day) =>
+    date.includes(day),
+  );
+};
+
+const matchesTimeFilter = (event: Event, filter: TimeFilter) => {
+  switch (filter) {
+    case 'Live Now':
+      return isLiveEvent(event);
+    case 'Tonight':
+      return event.date === 'Tonight';
+    case 'This Week':
+      return isThisWeekEvent(event);
+    case 'All':
+      return true;
+  }
+};
 
 const DEFAULT_LOCATION: UserLocation = {
   latitude: 42.444,
@@ -46,18 +76,28 @@ const distanceInMiles = (latitude: number, longitude: number, location: UserLoca
 };
 
 export default function RadarScreen() {
+  const { attendeeProfile, updateAttendeeProfile } = useProfile();
+  const { savedEventIds, toggleSaved } = useSavedEvents();
+  const carouselRef = useRef<FlatList<Event>>(null);
+  const { width: screenWidth } = useWindowDimensions();
+  const carouselCardWidth = Math.min(screenWidth - 32, 440);
+  const carouselSidePadding = Math.max(16, (screenWidth - carouselCardWidth) / 2);
+  const carouselSnapInterval = carouselCardWidth + 12;
   const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
   const [category, setCategory] = useState('All');
   const [location, setLocation] = useState(DEFAULT_LOCATION);
   const [permissionExplanationVisible, setPermissionExplanationVisible] = useState(false);
   const [locationLoading, setLocationLoading] = useState(true);
-  const [manualLocation, setManualLocation] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [locationError, setLocationError] = useState<string | null>(null);
   const [filtersVisible, setFiltersVisible] = useState(false);
   const [ageFilter, setAgeFilter] = useState<'Any age' | 'All ages' | '18+' | '21+'>('Any age');
-  const [startupPulseVisible, setStartupPulseVisible] = useState(false);
+  const [timeFilter, setTimeFilter] = useState<TimeFilter>('All');
+  const [sessionRadiusMiles, setSessionRadiusMiles] = useState(
+    attendeeProfile.defaultDistanceMiles,
+  );
+  const [activeEventId, setActiveEventId] = useState<string | null>(null);
   const searchInputRef = useRef<ComponentRef<typeof TextInput>>(null);
-  const { attendeeProfile, updateAttendeeProfile } = useProfile();
 
   useEffect(() => {
     const loadLocation = async () => {
@@ -79,14 +119,6 @@ export default function RadarScreen() {
     });
   }, []);
 
-  useEffect(() => {
-    if (!SAMPLE_EVENTS.some((event) => event.date === 'Tonight')) return;
-
-    setStartupPulseVisible(true);
-    const timeout = setTimeout(() => setStartupPulseVisible(false), 5000);
-    return () => clearTimeout(timeout);
-  }, []);
-
   const useCurrentLocation = async (): Promise<UserLocation | null> => {
     setLocationLoading(true);
     setLocationError(null);
@@ -102,6 +134,7 @@ export default function RadarScreen() {
 
       const nextLocation = await getCurrentLocation();
       setLocation(nextLocation);
+      setActiveEventId(null);
       setPermissionExplanationVisible(false);
       return nextLocation;
     } catch {
@@ -115,7 +148,8 @@ export default function RadarScreen() {
   };
 
   const useManualLocation = async () => {
-    if (!manualLocation.trim()) {
+    const query = searchQuery.trim();
+    if (!query) {
       setLocationError('Enter a city or address to search.');
       return;
     }
@@ -123,7 +157,7 @@ export default function RadarScreen() {
     setLocationLoading(true);
     setLocationError(null);
     try {
-      const nextLocation = await findLocation(manualLocation);
+      const nextLocation = await findLocation(query);
 
       if (!nextLocation) {
         setLocationError('We could not find that place. Try a nearby city or address.');
@@ -131,6 +165,9 @@ export default function RadarScreen() {
       }
 
       setLocation(nextLocation);
+      setSearchQuery('');
+      setActiveEventId(null);
+      carouselRef.current?.scrollToOffset({ offset: 0, animated: false });
     } catch {
       setLocationError('Manual location search is unavailable right now. Try again later.');
     } finally {
@@ -138,40 +175,98 @@ export default function RadarScreen() {
     }
   };
 
-  const filteredEvents = useMemo(
-    () =>
-      prioritizeEventsByInterest(
-        SAMPLE_EVENTS.filter(
-          (event) =>
-            (category === 'All' || event.category === category) &&
-            eventMatchesBudget(event.priceAmount, attendeeProfile.maxBudget) &&
-            (ageFilter === 'Any age' || event.age === ageFilter) &&
-            distanceInMiles(
-              event.coordinates.latitude,
-              event.coordinates.longitude,
-              location,
-            ) <= attendeeProfile.defaultDistanceMiles,
-        ),
-        attendeeProfile.interests,
+  const filteredEvents = useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+    return prioritizeEventsByInterest(
+      SAMPLE_EVENTS.filter(
+        (event) =>
+          (category === 'All' ||
+            event.categories?.includes(category) ||
+            event.category === category) &&
+          eventMatchesBudget(event.priceAmount, attendeeProfile.maxBudget) &&
+          (ageFilter === 'Any age' || event.age === ageFilter) &&
+          matchesTimeFilter(event, timeFilter) &&
+          (!normalizedQuery ||
+            `${event.name} ${event.location} ${event.categories?.join(' ') ?? ''} ${event.category}`
+              .toLowerCase()
+              .includes(normalizedQuery)) &&
+          distanceInMiles(
+            event.coordinates.latitude,
+            event.coordinates.longitude,
+            location,
+          ) <= sessionRadiusMiles,
       ),
-    [
-      ageFilter,
-      attendeeProfile.defaultDistanceMiles,
       attendeeProfile.interests,
-      attendeeProfile.maxBudget,
-      category,
-      location,
-    ],
-  );
+    );
+  }, [
+    ageFilter,
+    attendeeProfile.interests,
+    attendeeProfile.maxBudget,
+    category,
+    location,
+    searchQuery,
+    sessionRadiusMiles,
+    timeFilter,
+  ]);
 
-  const handleRegionChange = (region: { latitudeDelta: number }) => {
+  const activeEvent = filteredEvents.find((event) => event.id === activeEventId) ?? null;
+  const activeFilterCount = [
+    category !== 'All',
+    timeFilter !== 'All',
+    ageFilter !== 'Any age',
+    sessionRadiusMiles !== attendeeProfile.defaultDistanceMiles,
+    attendeeProfile.maxBudget !== 'any',
+    searchQuery.trim().length > 0,
+  ].filter(Boolean).length;
+
+  const handleRegionChangeComplete = (region: { latitudeDelta: number }) => {
     const mapRadius = Math.round(region.latitudeDelta * 34);
-    updateAttendeeProfile({
-      defaultDistanceMiles: Math.min(
-        25,
-        Math.max(0.5, mapRadius),
-      ),
-    });
+    setSessionRadiusMiles(Math.min(25, Math.max(0.5, mapRadius)));
+  };
+
+  const resetCarouselSelection = () => {
+    setActiveEventId(null);
+    carouselRef.current?.scrollToOffset({ offset: 0, animated: false });
+  };
+
+  const handleCategoryChange = (nextCategory: string) => {
+    setCategory(nextCategory);
+    resetCarouselSelection();
+  };
+
+  const handleTimeFilterChange = (nextFilter: TimeFilter) => {
+    setTimeFilter(nextFilter);
+    resetCarouselSelection();
+  };
+
+  const handleMapEventSelect = (event: Event) => {
+    setActiveEventId(event.id);
+    const index = filteredEvents.findIndex((item) => item.id === event.id);
+    if (index >= 0) {
+      carouselRef.current?.scrollToOffset({
+        offset: index * carouselSnapInterval,
+        animated: true,
+      });
+    }
+  };
+
+  const handleCarouselMomentumEnd = (offset: number) => {
+    const index = Math.max(
+      0,
+      Math.min(filteredEvents.length - 1, Math.round(offset / carouselSnapInterval)),
+    );
+    const event = filteredEvents[index];
+    if (event) setActiveEventId(event.id);
+  };
+
+  const resetFilters = () => {
+    setCategory('All');
+    setTimeFilter('All');
+    setAgeFilter('Any age');
+    setSessionRadiusMiles(attendeeProfile.defaultDistanceMiles);
+    setSearchQuery('');
+    setActiveEventId(null);
+    carouselRef.current?.scrollToOffset({ offset: 0, animated: false });
   };
 
   return (
@@ -181,11 +276,11 @@ export default function RadarScreen() {
           location={location}
           onMyLocation={useCurrentLocation}
           events={filteredEvents}
-          onRegionChange={handleRegionChange}
+          radiusMiles={sessionRadiusMiles}
+          focusedEvent={activeEvent}
+          onEventSelect={handleMapEventSelect}
+          onRegionChangeComplete={handleRegionChangeComplete}
         />
-        {startupPulseVisible && (
-          <RadarPulse radiusMiles={attendeeProfile.defaultDistanceMiles} />
-        )}
         <View style={styles.radarOverlay}>
           <View style={styles.radarHeaderRow}>
             <Text style={styles.headerTitle}>LiveRadar</Text>
@@ -195,34 +290,180 @@ export default function RadarScreen() {
               onPress={() => setFiltersVisible(true)}
             >
               <Ionicons name="options-outline" size={24} color="#E94F8A" />
+              {activeFilterCount ? (
+                <View style={styles.filterBadge}>
+                  <Text style={styles.filterBadgeText}>{activeFilterCount}</Text>
+                </View>
+              ) : null}
             </TouchableOpacity>
           </View>
           <TextInput
             ref={searchInputRef}
             style={styles.searchBar}
-            value={manualLocation}
-            onChangeText={setManualLocation}
+            value={searchQuery}
+            onChangeText={(query) => {
+              setSearchQuery(query);
+              resetCarouselSelection();
+            }}
             onSubmitEditing={useManualLocation}
-            placeholder="Search events or enter a city..."
+            returnKeyType="search"
+            placeholder="Search events, or enter a place and press search..."
             placeholderTextColor="#A0988E"
           />
-          <CategoryChips
-            categories={['All', 'Arts & Culture', 'Food', 'Sports & Fitness', "Volunteering", ]}
-            selected={category}
-            onChange={setCategory}
-          />
+          {locationError ? (
+            <View style={styles.radarLocationErrorBanner}>
+              <Ionicons
+                name="alert-circle-outline"
+                size={17}
+                color="#A33B3B"
+                style={styles.radarLocationErrorIcon}
+              />
+              <Text style={styles.radarLocationErrorText}>{locationError}</Text>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss location error"
+                style={styles.radarLocationErrorDismiss}
+                onPress={() => setLocationError(null)}
+              >
+                <Ionicons name="close" size={16} color="#8E3333" />
+              </TouchableOpacity>
+            </View>
+          ) : null}
+          <CategoryChips selected={category} onChange={handleCategoryChange} />
+          <View style={styles.timeFilterRow}>
+            {TIME_FILTERS.map((filter) => {
+              const isSelected = timeFilter === filter;
+              return (
+                <TouchableOpacity
+                  key={filter}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: isSelected }}
+                  style={[styles.timeFilterChip, isSelected && styles.timeFilterChipActive]}
+                  onPress={() => handleTimeFilterChange(filter)}
+                >
+                  <Text
+                    style={[
+                      styles.timeFilterText,
+                      isSelected && styles.timeFilterTextActive,
+                    ]}
+                  >
+                    {filter}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
-        {filteredEvents[0] ? (
-          <TouchableOpacity style={styles.eventPreviewCard} onPress={() => setSelectedEvent(filteredEvents[0])}>
-            <Text style={styles.cardCategory}>{filteredEvents[0].category}</Text>
-            <Text style={styles.cardTitle}>{filteredEvents[0].name}</Text>
-            <Text style={styles.cardSubText}>
-              {filteredEvents[0].location} • {filteredEvents[0].time}
-            </Text>
-          </TouchableOpacity>
+        {filteredEvents.length ? (
+          <FlatList
+            ref={carouselRef}
+            horizontal
+            data={filteredEvents}
+            style={styles.radarCarousel}
+            contentContainerStyle={[
+              styles.radarCarouselContent,
+              { paddingHorizontal: carouselSidePadding },
+            ]}
+            keyExtractor={(event) => event.id}
+            showsHorizontalScrollIndicator={false}
+            snapToInterval={carouselSnapInterval}
+            decelerationRate="fast"
+            disableIntervalMomentum
+            getItemLayout={(_, index) => ({
+              length: carouselCardWidth,
+              offset: carouselSidePadding + carouselSnapInterval * index,
+              index,
+            })}
+            onMomentumScrollEnd={(event) =>
+              handleCarouselMomentumEnd(event.nativeEvent.contentOffset.x)
+            }
+            initialNumToRender={3}
+            windowSize={3}
+            renderItem={({ item }) => {
+              const isLive = isLiveEvent(item);
+              const distance = distanceInMiles(
+                item.coordinates.latitude,
+                item.coordinates.longitude,
+                location,
+              );
+              const isSaved = savedEventIds.includes(item.id);
+
+              return (
+                <TouchableOpacity
+                  activeOpacity={0.92}
+                  onPress={() => setSelectedEvent(item)}
+                >
+                  <View
+                    style={[
+                      styles.radarEventCard,
+                      activeEventId === item.id && styles.radarEventCardSelected,
+                      { width: carouselCardWidth },
+                    ]}
+                  >
+                    <Image source={item.imageSource} style={styles.cardThumbnail} />
+                    <View style={styles.radarCardContent}>
+                      <View style={styles.radarCardTopRow}>
+                        <Text
+                          style={[styles.cardCategory, styles.radarCardCategory]}
+                          numberOfLines={1}
+                        >
+                          {item.categories?.join(' · ') || item.category}
+                        </Text>
+                        {isLive ? (
+                          <View style={styles.radarLiveBadge}>
+                            <View style={styles.radarLiveDot} />
+                            <Text style={styles.radarLiveBadgeText}>LIVE NOW</Text>
+                          </View>
+                        ) : null}
+                        <Text style={styles.radarEventPrice}>
+                          {item.priceAmount === 0 ? 'Free' : `$${item.priceAmount}`}
+                        </Text>
+                      </View>
+                      <Text style={styles.cardTitle} numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      <View style={styles.radarCardBottomRow}>
+                        <Text
+                          style={[styles.cardSubText, styles.radarEventLocation]}
+                          numberOfLines={1}
+                        >
+                          {item.location}
+                        </Text>
+                        <Text style={styles.radarEventDistance}>
+                          {distance.toFixed(1)} mi away
+                        </Text>
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          accessibilityLabel={isSaved ? 'Unsave event' : 'Save event'}
+                          style={styles.radarSaveButton}
+                          onPress={(pressEvent) => {
+                            pressEvent.stopPropagation();
+                            toggleSaved(item.id);
+                          }}
+                        >
+                          <Ionicons
+                            name={isSaved ? 'heart' : 'heart-outline'}
+                            size={18}
+                            color="#E94F8A"
+                          />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  </View>
+                </TouchableOpacity>
+              );
+            }}
+          />
         ) : (
-          <View style={styles.eventPreviewCard}>
-            <Text style={styles.emptyText}>No events match these filters.</Text>
+          <View style={[styles.radarCarousel, styles.radarEmptyCard]}>
+            <Text style={styles.radarEmptyText}>No events match these filters.</Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={styles.radarResetButton}
+              onPress={resetFilters}
+            >
+              <Text style={styles.radarResetButtonText}>Reset filters</Text>
+            </TouchableOpacity>
           </View>
         )}
       </View>
@@ -242,30 +483,36 @@ export default function RadarScreen() {
               </TouchableOpacity>
             </View>
             <Text style={styles.filterLabel}>Distance</Text>
-              <RadiusSlider
-                value={attendeeProfile.defaultDistanceMiles}
-                minimum={0.5}
-                maximum={25}
-                onChange={(defaultDistanceMiles) => updateAttendeeProfile({ defaultDistanceMiles })}
-              />
-              <Text style={styles.filterLabel}>Maximum budget</Text>
+            <RadiusSlider
+              value={sessionRadiusMiles}
+              minimum={0.5}
+              maximum={25}
+              onChange={(radius) => {
+                setSessionRadiusMiles(radius);
+                resetCarouselSelection();
+              }}
+            />
+            <Text style={styles.filterLabel}>Maximum budget</Text>
             <View style={styles.filterOptions}>
-                {MAX_BUDGET_OPTIONS.map((option) => (
+              {MAX_BUDGET_OPTIONS.map((option) => (
                 <TouchableOpacity
-                    key={option.value}
-                    style={[
-                      styles.filterOption,
-                      attendeeProfile.maxBudget === option.value && styles.filterOptionActive,
-                    ]}
-                    onPress={() => updateAttendeeProfile({ maxBudget: option.value })}
+                  key={option.value}
+                  style={[
+                    styles.filterOption,
+                    attendeeProfile.maxBudget === option.value && styles.filterOptionActive,
+                  ]}
+                  onPress={() => {
+                    updateAttendeeProfile({ maxBudget: option.value });
+                    resetCarouselSelection();
+                  }}
                 >
-                    <Text
-                      style={[
-                        styles.filterOptionText,
-                        attendeeProfile.maxBudget === option.value && styles.filterOptionTextActive,
-                      ]}
-                    >
-                      {option.label}
+                  <Text
+                    style={[
+                      styles.filterOptionText,
+                      attendeeProfile.maxBudget === option.value && styles.filterOptionTextActive,
+                    ]}
+                  >
+                    {option.label}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -276,7 +523,10 @@ export default function RadarScreen() {
                 <TouchableOpacity
                   key={age}
                   style={[styles.filterOption, ageFilter === age && styles.filterOptionActive]}
-                  onPress={() => setAgeFilter(age)}
+                  onPress={() => {
+                    setAgeFilter(age);
+                    resetCarouselSelection();
+                  }}
                 >
                   <Text style={[styles.filterOptionText, ageFilter === age && styles.filterOptionTextActive]}>
                     {age}

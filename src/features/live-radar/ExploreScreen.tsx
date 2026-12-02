@@ -20,9 +20,13 @@ export default function ExploreScreen() {
       prioritizeEventsByInterest(
         SAMPLE_EVENTS.filter(
           (event) =>
-            (category === 'All' || event.category === category) &&
+            (category === 'All' ||
+              event.categories?.includes(category) ||
+              event.category === category) &&
             eventMatchesBudget(event.priceAmount, attendeeProfile.maxBudget) &&
-            `${event.name} ${event.location}`.toLowerCase().includes(query.toLowerCase()),
+            `${event.name} ${event.location} ${event.categories?.join(' ') ?? ''} ${event.category}`
+              .toLowerCase()
+              .includes(query.toLowerCase()),
         ),
         attendeeProfile.interests,
       ),
@@ -41,11 +45,7 @@ export default function ExploreScreen() {
             value={query}
             onChangeText={setQuery}
           />
-          <CategoryChips
-            categories={['All', 'Arts & Culture', 'Food', 'Sports & Fitness', 'Volunteering']}
-            selected={category}
-            onChange={setCategory}
-          />
+          <CategoryChips selected={category} onChange={setCategory} />
         </View>
 
         <Text style={styles.sectionHeading}>Near You</Text>

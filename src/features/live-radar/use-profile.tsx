@@ -167,14 +167,20 @@ export function eventMatchesBudget(priceAmount: number, maxBudget: MaxBudget) {
   }
 }
 
-export function prioritizeEventsByInterest<T extends { category: string }>(
+export function prioritizeEventsByInterest<
+  T extends { category: string; categories?: string[] },
+>(
   events: readonly T[],
   interests: readonly string[],
 ) {
   const selectedInterests = new Set(interests);
   return [...events].sort((first, second) => {
-    const firstMatches = selectedInterests.has(first.category);
-    const secondMatches = selectedInterests.has(second.category);
+    const firstMatches =
+      selectedInterests.has(first.category) ||
+      (first.categories?.some((category) => selectedInterests.has(category)) ?? false);
+    const secondMatches =
+      selectedInterests.has(second.category) ||
+      (second.categories?.some((category) => selectedInterests.has(category)) ?? false);
     return Number(secondMatches) - Number(firstMatches);
   });
 }

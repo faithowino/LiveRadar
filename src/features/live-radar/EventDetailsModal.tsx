@@ -63,9 +63,13 @@ export function EventDetailsModal({ event, onClose }: Props) {
             <Image source={event.imageSource} style={styles.posterImage} />
             <Text style={styles.detailsEventName}>{event.name}</Text>
             <View style={styles.highlightChips}>
-              <View style={styles.highlightChip}>
-                <Text style={styles.highlightChipText}>{event.category}</Text>
-              </View>
+              {(event.categories?.length ? event.categories : [event.category]).map(
+                (category) => (
+                  <View key={category} style={styles.highlightChip}>
+                    <Text style={styles.highlightChipText}>{category}</Text>
+                  </View>
+                ),
+              )}
               <View style={styles.highlightChip}>
                 <Text style={styles.highlightChipText}>{event.price}</Text>
               </View>
