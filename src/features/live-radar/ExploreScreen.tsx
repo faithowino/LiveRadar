@@ -34,10 +34,9 @@ export default function ExploreScreen() {
   );
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView edges={['top']} style={styles.container}>
       <View style={styles.container}>
-        <View style={styles.exploreHeader}>
-          <Text style={styles.headerTitle}>Explore</Text>
+        <View style={[styles.exploreHeader, styles.screenTopInsetSpacing]}>
           <TextInput
             style={styles.searchBar}
             placeholder="Search categories or venues..."

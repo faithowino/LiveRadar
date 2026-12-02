@@ -31,10 +31,11 @@ export default function ProfileScreen() {
   ).length;
 
   return (
-    <SafeAreaView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.profileContent} showsVerticalScrollIndicator={false}>
-        <Text style={styles.headerTitle}>Profile</Text>
-
+    <SafeAreaView edges={['top']} style={styles.container}>
+      <ScrollView
+        contentContainerStyle={[styles.profileContent, styles.screenTopInsetSpacing]}
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.profileCard}>
           <View style={styles.profileHeader}>
             {attendeeProfile.avatarUri ? (

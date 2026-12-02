@@ -34,6 +34,7 @@ export const styles = StyleSheet.create({
     elevation: 2,
     backgroundColor: '#f8f2e8',
   },
+  screenTopInsetSpacing: { paddingTop: 16 },
   categoriesContainer: { paddingHorizontal: 16, paddingBottom: 12 },
   categoryChip: {
     backgroundColor: '#E8DEF8',

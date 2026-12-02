@@ -15,9 +15,8 @@ export default function SavedScreen() {
   const events = savedSubTab === 'Upcoming' ? savedEvents : [];
 
   return (
-    <SafeAreaView style={styles.container}>
-      <Text style={styles.headerTitle}>Saved Events</Text>
-      <View style={styles.tabRow}>
+    <SafeAreaView edges={['top']} style={styles.container}>
+      <View style={[styles.tabRow, styles.screenTopInsetSpacing]}>
         {(['Upcoming', 'Past'] as const).map((tab) => (
           <TouchableOpacity
             key={tab}
