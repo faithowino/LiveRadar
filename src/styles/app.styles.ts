@@ -92,11 +92,11 @@ export const styles = StyleSheet.create({
   myLocationButtonText: { color: '#4B2E83', fontWeight: '700', fontSize: 12 },
   radarOverlay: {
     position: 'absolute',
-    top: Platform.OS === 'ios' ? 50 : 20,
+    top: Platform.OS === 'ios' ? 18 : 8,
     left: 0,
     right: 0,
   },
-  radarHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  radarHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' },
   filterButton: {
     position: 'relative',
     backgroundColor: '#FFFBF4',

@@ -13,6 +13,7 @@ type Props = {
   onMyLocation: () => Promise<UserLocation | null>;
   events: Event[];
   radiusMiles: number;
+  fitRadiusRequest: number;
   focusedEvent: Event | null;
   onEventSelect: (event: Event) => void;
   onRegionChangeComplete: (region: Region) => void;
@@ -113,6 +114,7 @@ export function RadarMap({
   onMyLocation,
   events,
   radiusMiles,
+  fitRadiusRequest,
   focusedEvent,
   onEventSelect,
   onRegionChangeComplete,
@@ -121,6 +123,7 @@ export function RadarMap({
   const programmaticMove = useRef(false);
   const programmaticMoveTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previousLocation = useRef(location);
+  const previousFitRequest = useRef(fitRadiusRequest);
 
   const animateToRegion = useCallback((nextRegion: Region, duration: number) => {
     if (!mapRef.current) return;
@@ -144,6 +147,12 @@ export function RadarMap({
       animateToRegion(getRadiusRegion(location, radiusMiles), 450);
     }
   }, [animateToRegion, location, radiusMiles]);
+
+  useEffect(() => {
+    if (previousFitRequest.current === fitRadiusRequest) return;
+    previousFitRequest.current = fitRadiusRequest;
+    animateToRegion(getRadiusRegion(location, radiusMiles), 450);
+  }, [animateToRegion, fitRadiusRequest, location, radiusMiles]);
 
   useEffect(() => {
     if (!focusedEvent) return;

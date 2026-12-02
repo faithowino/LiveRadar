@@ -96,6 +96,7 @@ export default function RadarScreen() {
   const [sessionRadiusMiles, setSessionRadiusMiles] = useState(
     attendeeProfile.defaultDistanceMiles,
   );
+  const [radiusFitRequest, setRadiusFitRequest] = useState(0);
   const [activeEventId, setActiveEventId] = useState<string | null>(null);
   const searchInputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
@@ -264,6 +265,7 @@ export default function RadarScreen() {
     setTimeFilter('All');
     setAgeFilter('Any age');
     setSessionRadiusMiles(attendeeProfile.defaultDistanceMiles);
+    setRadiusFitRequest((request) => request + 1);
     setSearchQuery('');
     setActiveEventId(null);
     carouselRef.current?.scrollToOffset({ offset: 0, animated: false });
@@ -280,10 +282,10 @@ export default function RadarScreen() {
           focusedEvent={activeEvent}
           onEventSelect={handleMapEventSelect}
           onRegionChangeComplete={handleRegionChangeComplete}
+          fitRadiusRequest={radiusFitRequest}
         />
         <View style={styles.radarOverlay}>
           <View style={styles.radarHeaderRow}>
-            <Text style={styles.headerTitle}>LiveRadar</Text>
             <TouchableOpacity
               accessibilityLabel="Open event filters"
               style={styles.filterButton}
@@ -482,13 +484,14 @@ export default function RadarScreen() {
                 <Ionicons name="close" size={24} color="#2C2A29" />
               </TouchableOpacity>
             </View>
-            <Text style={styles.filterLabel}>Distance</Text>
             <RadiusSlider
               value={sessionRadiusMiles}
               minimum={0.5}
               maximum={25}
-              onChange={(radius) => {
+              onChange={setSessionRadiusMiles}
+              onChangeComplete={(radius) => {
                 setSessionRadiusMiles(radius);
+                setRadiusFitRequest((request) => request + 1);
                 resetCarouselSelection();
               }}
             />
