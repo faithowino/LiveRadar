@@ -6,12 +6,12 @@ import {
   Image,
   Modal,
   Platform,
-  SafeAreaView,
   ScrollView,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { recordEventMetric } from '../../lib/api';
 import { styles } from '../../styles/app.styles';
@@ -23,6 +23,22 @@ type Props = {
   onClose: () => void;
 };
 
+function getAboutParagraphs(text: string) {
+  const sourceParagraphs = text
+    .split(/\r?\n+/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean);
+
+  return sourceParagraphs.flatMap((paragraph) => {
+    const sentences = paragraph.split(/(?<=[.!?])\s+(?=[A-Z0-9])/);
+    const groupedParagraphs: string[] = [];
+    for (let index = 0; index < sentences.length; index += 2) {
+      groupedParagraphs.push(sentences.slice(index, index + 2).join(' '));
+    }
+    return groupedParagraphs;
+  });
+}
+
 export function EventDetailsModal({ event, onClose }: Props) {
   const { savedEventIds, toggleSaved } = useSavedEvents();
   const [aboutExpanded, setAboutExpanded] = useState(false);
@@ -30,6 +46,7 @@ export function EventDetailsModal({ event, onClose }: Props) {
   const isSaved = event ? savedEventIds.includes(event.id) : false;
   const { canSave } = useSavedEvents();
   const hasMoreAboutText = event ? event.about.length > 150 : false;
+  const aboutParagraphs = event ? getAboutParagraphs(event.about) : [];
 
   const openDirections = async () => {
     if (!event) return;
@@ -82,7 +99,13 @@ export function EventDetailsModal({ event, onClose }: Props) {
     <Modal visible={event !== null} animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={styles.fullEventContainer}>
         <View style={styles.detailsHeader}>
-          <TouchableOpacity style={styles.backButton} onPress={onClose}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Back to events"
+            style={styles.backButton}
+            onPress={onClose}
+          >
+            <Ionicons name="arrow-back" size={18} color="#2C2A29" />
             <Text style={styles.backButtonText}>Back</Text>
           </TouchableOpacity>
           {event && (
@@ -106,33 +129,32 @@ export function EventDetailsModal({ event, onClose }: Props) {
           )}
         </View>
         {event && (
-          <ScrollView showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.eventDetailsScroll}
+            showsVerticalScrollIndicator={false}
+          >
             <Image source={event.imageSource} style={styles.posterImage} />
             <Text style={styles.detailsEventName}>{event.name}</Text>
-            <View style={styles.highlightChips}>
-              {(event.categories?.length ? event.categories : [event.category]).map(
-                (category) => (
-                  <View key={category} style={styles.highlightChip}>
-                    <Text style={styles.highlightChipText}>{category}</Text>
-                  </View>
-                ),
-              )}
-              <View style={styles.highlightChip}>
-                <Text style={styles.highlightChipText}>{formatEventPrice(event)}</Text>
-              </View>
-            </View>
             <View style={styles.detailsBox}>
-              <View style={styles.eventMetaColumns}>
-                <View style={styles.eventMetaColumn}>
-                  <Text style={styles.eventMetaTitle}>Date &amp; Time</Text>
-                  <Text style={styles.metaVal}>{event.date}</Text>
-                  <Text style={styles.metaVal}>{event.time}</Text>
-                </View>
-                <View style={styles.eventMetaDivider} />
-                <View style={styles.eventMetaColumn}>
-                  <Text style={styles.eventMetaTitle}>Location</Text>
-                  <Text style={styles.metaVal}>{event.location}</Text>
-                </View>
+              <View style={styles.eventDetailRow}>
+                <Text style={styles.eventDetailLabel}>Date</Text>
+                <Text style={styles.eventDetailValue}>{event.date}</Text>
+              </View>
+              <View style={styles.eventDetailRow}>
+                <Text style={styles.eventDetailLabel}>Time</Text>
+                <Text style={styles.eventDetailValue}>{event.time}</Text>
+              </View>
+              <View style={styles.eventDetailRow}>
+                <Text style={styles.eventDetailLabel}>Venue</Text>
+                <Text style={styles.eventDetailValue}>{event.venueName || 'Not provided'}</Text>
+              </View>
+              <View style={styles.eventDetailRow}>
+                <Text style={styles.eventDetailLabel}>Address</Text>
+                <Text style={styles.eventDetailValue}>{event.venueAddress || 'Not provided'}</Text>
+              </View>
+              <View style={styles.eventDetailRow}>
+                <Text style={styles.eventDetailLabel}>Price</Text>
+                <Text style={styles.eventDetailValue}>{formatEventPrice(event)}</Text>
               </View>
             </View>
             <TouchableOpacity
@@ -142,7 +164,12 @@ export function EventDetailsModal({ event, onClose }: Props) {
             >
               <Text style={styles.detailsSectionTitle}>About this event</Text>
               <Text style={styles.bodyText} numberOfLines={hasMoreAboutText ? 3 : undefined}>
-                {event.about}
+                {aboutParagraphs.map((paragraph, index) => (
+                  <Text key={`${index}-${paragraph}`}>
+                    {index > 0 ? '\n\n' : ''}
+                    {paragraph}
+                  </Text>
+                ))}
               </Text>
               {hasMoreAboutText && <Text style={styles.readMoreText}>Read more</Text>}
             </TouchableOpacity>
@@ -180,7 +207,7 @@ export function EventDetailsModal({ event, onClose }: Props) {
               </TouchableOpacity>
             </View>
             <ScrollView showsVerticalScrollIndicator={false}>
-              <Text style={styles.bodyText}>{event?.about}</Text>
+              <Text style={styles.bodyText}>{aboutParagraphs.join('\n\n')}</Text>
             </ScrollView>
           </View>
         </View>

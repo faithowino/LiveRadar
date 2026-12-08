@@ -6,6 +6,8 @@ export type Event = {
   category: string;
   categories?: string[];
   categorySlugs?: string[];
+  venueName?: string;
+  venueAddress?: string;
   location: string;
   date: string;
   time: string;

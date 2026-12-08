@@ -239,6 +239,8 @@ export function mapApiEvent(value: unknown, categories: readonly ApiCategory[] =
   const startsAt = requiredString(value, 'starts_at');
   const endsAt = requiredString(value, 'ends_at');
   const timezone = nullableString(value, 'timezone') ?? 'America/New_York';
+  const venueName = nullableString(value, 'venue_name')?.trim() || undefined;
+  const venueAddress = nullableString(value, 'address')?.trim() || undefined;
   const description = nullableString(value, 'description') ?? '';
   const perk = nullableString(value, 'perk') ?? '';
   const posterKey = nullableString(value, 'poster_key');
@@ -255,9 +257,9 @@ export function mapApiEvent(value: unknown, categories: readonly ApiCategory[] =
     category: categoryLabels[0] ?? 'Uncategorized',
     categories: categoryLabels,
     categorySlugs,
-    location: [nullableString(value, 'venue_name'), nullableString(value, 'address')]
-      .filter((part): part is string => Boolean(part?.trim()))
-      .join(', '),
+    venueName,
+    venueAddress,
+    location: [venueName, venueAddress].filter((part): part is string => Boolean(part)).join(', '),
     date: formatDateTime(startsAt, timezone, {
       weekday: 'long',
       month: 'short',

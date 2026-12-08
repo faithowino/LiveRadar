@@ -11,6 +11,7 @@ export type HostEvent = {
   id: string;
   title: string;
   category: string;
+  additionalCategories: string[];
   perk: string;
   priceAmount: number;
   age: HostEventAge;

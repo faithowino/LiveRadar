@@ -23,6 +23,7 @@ import {
   type HostEvent,
   type HostEventStatus,
 } from './use-profile';
+import { useEvents } from './use-events';
 
 type EventPriceType = 'free' | 'paid';
 
@@ -31,6 +32,7 @@ type EventDraft = Omit<
     HostEvent,
     | 'title'
     | 'category'
+    | 'additionalCategories'
     | 'perk'
     | 'priceAmount'
     | 'age'
@@ -49,6 +51,7 @@ type EventDraft = Omit<
 const EMPTY_DRAFT: EventDraft = {
   title: '',
   category: 'Community',
+  additionalCategories: [],
   perk: '',
   priceAmount: '',
   priceType: 'free',
@@ -73,6 +76,7 @@ const EVENT_STATUSES: { value: HostEventStatus; label: string }[] = [
 
 export default function HostedEventsScreen() {
   const { hostProfile, hostedEvents, updateHostProfile, updateHostedEvents } = useProfile();
+  const { categories, categoriesError } = useEvents();
   const [selectedTab, setSelectedTab] = useState<'active' | 'past'>('active');
   const [editorVisible, setEditorVisible] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
@@ -108,6 +112,7 @@ export default function HostedEventsScreen() {
     setDraft({
       title: event.title,
       category: event.category,
+      additionalCategories: event.additionalCategories ?? [],
       perk: event.perk,
       priceAmount: String(event.priceAmount),
       priceType: event.priceAmount === 0 ? 'free' : 'paid',
@@ -587,15 +592,72 @@ export default function HostedEventsScreen() {
                   placeholder="Ithaca Open Mic"
                   placeholderTextColor="#A0988E"
                 />
-                <Text style={styles.profileFieldLabel}>Category</Text>
+                <Text style={styles.profileFieldLabel}>Main tag</Text>
                 <TextInput
-                  accessibilityLabel="Category"
+                  accessibilityLabel="Main tag"
                   style={styles.profileField}
                   value={draft.category}
-                  onChangeText={(category) => setDraft((current) => ({ ...current, category }))}
+                  onChangeText={(category) =>
+                    setDraft((current) => ({
+                      ...current,
+                      category,
+                      additionalCategories: current.additionalCategories.filter(
+                        (tag) => tag.toLowerCase() !== category.trim().toLowerCase(),
+                      ),
+                    }))
+                  }
                   placeholder="Music"
                   placeholderTextColor="#A0988E"
                 />
+                <Text style={styles.profileFieldLabel}>Additional tags (optional)</Text>
+                <Text style={styles.profileInterestHint}>Select any that also describe the event.</Text>
+                {categoriesError ? (
+                  <Text style={styles.hostLocationSearchStatus}>
+                    Additional tags could not be loaded: {categoriesError}
+                  </Text>
+                ) : (
+                  <View style={styles.profileReminderOptions}>
+                    {categories
+                      .filter(
+                        ({ label }) =>
+                          label.toLowerCase() !== draft.category.trim().toLowerCase(),
+                      )
+                      .map(({ id, label }) => {
+                        const selected = draft.additionalCategories.includes(label);
+                        return (
+                          <TouchableOpacity
+                            key={id}
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked: selected }}
+                            style={[
+                              styles.profileReminderOption,
+                              selected && styles.profileReminderOptionSelected,
+                            ]}
+                            onPress={() =>
+                              setDraft((current) => ({
+                                ...current,
+                                additionalCategories: current.additionalCategories.includes(label)
+                                  ? current.additionalCategories.filter((tag) => tag !== label)
+                                  : [...current.additionalCategories, label],
+                              }))
+                            }
+                          >
+                            <Text
+                              style={[
+                                styles.profileReminderOptionText,
+                                selected && styles.profileReminderOptionTextSelected,
+                              ]}
+                            >
+                              {label}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    {!categories.length ? (
+                      <Text style={styles.profileInterestHint}>No additional tags available.</Text>
+                    ) : null}
+                  </View>
+                )}
                 <Text style={styles.profileFieldLabel}>Perk or special offer (optional)</Text>
                 <TextInput
                   accessibilityLabel="Perk or special offer"

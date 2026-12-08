@@ -461,6 +461,7 @@ export default function RadarScreen() {
                 item.coordinates.longitude,
                 location,
               );
+              const venueName = item.venueName?.trim();
               const isSaved = savedEventIds.includes(item.id);
               const isSavePending = pendingEventIds.includes(item.id);
 
@@ -479,12 +480,6 @@ export default function RadarScreen() {
                     <Image source={item.imageSource} style={styles.cardThumbnail} />
                     <View style={styles.radarCardContent}>
                       <View style={styles.radarCardTopRow}>
-                        <Text
-                          style={[styles.cardCategory, styles.radarCardCategory]}
-                          numberOfLines={1}
-                        >
-                          {item.categories?.join(' · ') || item.category}
-                        </Text>
                         {isLive ? (
                           <View style={styles.radarLiveBadge}>
                             <View style={styles.radarLiveDot} />
@@ -499,12 +494,14 @@ export default function RadarScreen() {
                         {item.name}
                       </Text>
                       <View style={styles.radarCardBottomRow}>
-                        <Text
-                          style={[styles.cardSubText, styles.radarEventLocation]}
-                          numberOfLines={1}
-                        >
-                          {item.location}
-                        </Text>
+                        {venueName ? (
+                          <Text
+                            style={[styles.cardSubText, styles.radarEventLocation]}
+                            numberOfLines={1}
+                          >
+                            {venueName}
+                          </Text>
+                        ) : null}
                         <Text style={styles.radarEventDistance}>
                           {distance.toFixed(1)} mi away
                         </Text>
